@@ -41,6 +41,10 @@ const url = (command, id, options) => {
 
 const ping = () => httpClient(url('ping'))
 
+const jukeboxControl = (options = {}) =>
+  httpClient(url('jukeboxControl', null, { ...options, ts: true }))
+
+
 const reportPlaybackUrl = (mediaId, positionMs, state) =>
   url('reportPlayback', null, { mediaId, mediaType: 'song', positionMs, state })
 
@@ -159,6 +163,7 @@ const streamUrl = (id, options) => {
 
 export default {
   url,
+  jukeboxControl,
   ping,
   reportPlayback,
   reportPlaybackKeepalive,
