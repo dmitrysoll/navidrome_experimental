@@ -30,11 +30,31 @@ export default class JukeboxClient {
     return this.control('stop')
   }
 
-  skip(index, offset = 0) {
-    return this.control('skip', {
+  async skip(index, offset = 0) {
+    const params = {
       index,
       offset: Math.max(0, Math.floor(offset)),
-    })
+    }
+
+    const deadline = Date.now() + 3000
+
+    while (true) {
+      try {
+        return await this.control('skip', params)
+      } catch (error) {
+        const retryable = String(error.message).includes(
+          'mpv error: property unavailable',
+        )
+
+        if (!retryable || Date.now() >= deadline) {
+          throw error
+        }
+
+        console.debug('[Jukebox] MPV not ready, retrying seek')
+
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+    }
   }
 
   add(ids) {

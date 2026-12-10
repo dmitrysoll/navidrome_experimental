@@ -27,6 +27,9 @@ import {
   syncQueue,
 } from '../actions'
 import PlayerToolbar from './PlayerToolbar'
+import jukebox from './jukebox'
+import JukeboxAudioAdapter from './jukebox/JukeboxAudioAdapter'
+import PlaybackController from './jukebox/PlaybackController'
 import { sendNotification } from '../utils'
 import subsonic from '../subsonic'
 import locale from './locale'
@@ -48,6 +51,55 @@ const Player = () => {
   const currentTrackIdRef = useRef(null)
   const stoppedRef = useRef(false)
   const [audioInstance, setAudioInstance] = useState(null)
+  const [playbackDevice, setPlaybackDevice] = useState('local')
+  const [switchingDevice, setSwitchingDevice] = useState(false)
+  const [playbackError, setPlaybackError] = useState('')
+
+  const playbackController = useMemo(
+    () => new PlaybackController(new JukeboxAudioAdapter(jukebox)),
+    [],
+  )
+
+  useEffect(() => {
+    return () => playbackController.destroy()
+  }, [playbackController])
+
+  const handlePlaybackDeviceChange = useCallback(
+    async (device) => {
+      if (device !== 'server' || playbackController.switching) return
+
+      setSwitchingDevice(true)
+      setPlaybackError('')
+
+      try {
+        const queue = playerState.queue.slice()
+        const index = queue.findIndex(
+          (item) => item.uuid === playerState.current?.uuid,
+        )
+
+        await playbackController.switchToServer({
+          audio: audioInstance,
+          queue,
+          index,
+        })
+
+        setPlaybackDevice('server')
+        setHeartbeatTrackId(null)
+        setCurrentTrackId(null)
+
+        console.info(
+          '[PlaybackDevice] Server state:',
+          playbackController.adapter.state,
+        )
+      } catch (error) {
+        setPlaybackError(error.message)
+        console.error('[PlaybackDevice]', error)
+      } finally {
+        setSwitchingDevice(false)
+      }
+    },
+    [audioInstance, playerState, playbackController],
+  )
   const isDesktop = useMediaQuery('(min-width:810px)')
   const isMobilePlayer =
     /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
@@ -251,12 +303,25 @@ const Player = () => {
         (playerState.clear || playerState.playIndex === 0),
       clearPriorAudioLists: playerState.clear,
       extendsContent: (
-        <PlayerToolbar id={current.trackId} isRadio={current.isRadio} />
+        <PlayerToolbar
+          id={current.trackId}
+          isRadio={current.isRadio}
+          playbackDevice={playbackDevice}
+          switchingDevice={switchingDevice}
+          onPlaybackDeviceChange={handlePlaybackDeviceChange}
+        />
       ),
       defaultVolume: isMobilePlayer ? 1 : playerState.volume,
       showMediaSession: !current.isRadio,
     }
-  }, [playerState, defaultOptions, isMobilePlayer])
+  }, [
+    playerState,
+    defaultOptions,
+    isMobilePlayer,
+    playbackDevice,
+    switchingDevice,
+    handlePlaybackDeviceChange,
+  ])
 
   const onAudioListsChange = useCallback(
     (_, audioLists, audioInfo) => dispatch(syncQueue(audioInfo, audioLists)),
@@ -467,6 +532,63 @@ const Player = () => {
 
   return (
     <ThemeProvider theme={createMuiTheme(theme)}>
+      {playbackError && (
+        <div style={{
+          position: 'fixed',
+          bottom: 110,
+          right: 20,
+          zIndex: 9999,
+          background: '#8b3030',
+          color: '#fff',
+          padding: 12,
+        }}>
+          {playbackError}
+        </div>
+      )}
+
+      {(switchingDevice || playbackDevice === 'server') && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 2147483647,
+          background: 'rgba(0,0,0,0.65)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: '#fff',
+        }}>
+          <div style={{
+            background: '#303030',
+            padding: 24,
+            borderRadius: 8,
+          }}>
+            <h3>
+              {switchingDevice
+                ? 'Transferring playback...'
+                : 'Home Server playback'}
+            </h3>
+
+            {!switchingDevice && (
+              <>
+                <p>Server playback is active.</p>
+                <button onClick={async () => {
+                  try {
+                    await playbackController.adapter.pause()
+                    playbackController.destroy()
+                    window.location.reload()
+                  } catch (error) {
+                    setPlaybackError(error.message)
+                    window.alert(error.message)
+                  }
+                }}>
+                  Stop server and reload
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       <ReactJkMusicPlayer
         {...options}
         className={classes.player}
@@ -483,7 +605,9 @@ const Player = () => {
         onBeforeDestroy={onBeforeDestroy}
         getAudioInstance={setAudioInstance}
       />
-      <GlobalHotKeys handlers={handlers} keyMap={keyMap} allowChanges />
+      {playbackDevice === 'local' && !switchingDevice && (
+        <GlobalHotKeys handlers={handlers} keyMap={keyMap} allowChanges />
+      )}
     </ThemeProvider>
   )
 }

@@ -57,7 +57,13 @@ const useStyles = makeStyles((theme) => ({
   },
 }))
 
-const PlayerToolbar = ({ id, isRadio }) => {
+const PlayerToolbar = ({
+  id,
+  isRadio,
+  playbackDevice = 'local',
+  onPlaybackDeviceChange,
+  switchingDevice = false,
+}) => {
   const dispatch = useDispatch()
   const { data, loading } = useGetOne('song', id, { enabled: !!id && !isRadio })
   const [toggleLove, toggling] = useToggleLove('song', data)
@@ -111,11 +117,10 @@ const PlayerToolbar = ({ id, isRadio }) => {
 
   const deviceSelector = (
     <PlaybackDeviceSelector
-      device="local"
+      device={playbackDevice}
       available={jukeboxAvailable}
-      onChange={(device) => {
-        console.info('[PlaybackDevice] Selected:', device)
-      }}
+      disabled={switchingDevice}
+      onChange={onPlaybackDeviceChange}
     />
   )
 
