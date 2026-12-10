@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { useGetOne } from 'react-admin'
 import { GlobalHotKeys } from 'react-hotkeys'
@@ -9,6 +9,8 @@ import { LoveButton, useToggleLove } from '../common'
 import { openSaveQueueDialog } from '../actions'
 import { keyMap } from '../hotkeys'
 import { makeStyles } from '@material-ui/core/styles'
+import PlaybackDeviceSelector from './jukebox/PlaybackDeviceSelector'
+import jukebox from './jukebox'
 
 const useStyles = makeStyles((theme) => ({
   toolbar: {
@@ -62,6 +64,24 @@ const PlayerToolbar = ({ id, isRadio }) => {
   const isDesktop = useMediaQuery('(min-width:810px)')
   const classes = useStyles()
 
+  const [jukeboxAvailable, setJukeboxAvailable] = useState(false)
+
+  useEffect(() => {
+    let active = true
+
+    jukebox.status()
+      .then(() => {
+        if (active) setJukeboxAvailable(true)
+      })
+      .catch(() => {
+        if (active) setJukeboxAvailable(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
   const handlers = {
     TOGGLE_LOVE: useCallback(() => toggleLove(), [toggleLove]),
   }
@@ -89,6 +109,16 @@ const PlayerToolbar = ({ id, isRadio }) => {
     </IconButton>
   )
 
+  const deviceSelector = (
+    <PlaybackDeviceSelector
+      device="local"
+      available={jukeboxAvailable}
+      onChange={(device) => {
+        console.info('[PlaybackDevice] Selected:', device)
+      }}
+    />
+  )
+
   const loveButton = (
     <LoveButton
       record={data}
@@ -106,11 +136,13 @@ const PlayerToolbar = ({ id, isRadio }) => {
         <li className={`${listItemClass} item`}>
           {saveQueueButton}
           {loveButton}
+          {deviceSelector}
         </li>
       ) : (
         <>
           <li className={`${listItemClass} item`}>{saveQueueButton}</li>
           <li className={`${listItemClass} item`}>{loveButton}</li>
+          <li className={`${listItemClass} item`}>{deviceSelector}</li>
         </>
       )}
     </>
