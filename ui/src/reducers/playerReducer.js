@@ -41,7 +41,7 @@ const makeMusicSrc = (trackId) =>
           .catch(() => subsonic.streamUrl(trackId))
     : subsonic.streamUrl(trackId)
 
-const mapToAudioLists = (item) => {
+export const mapToAudioLists = (item) => {
   // If item comes from a playlist, trackId is mediaFileId
   const trackId = item.mediaFileId || item.id
 

@@ -30,6 +30,8 @@ import PlayerToolbar from './PlayerToolbar'
 import jukebox from './jukebox'
 import JukeboxAudioAdapter from './jukebox/JukeboxAudioAdapter'
 import PlaybackController from './jukebox/PlaybackController'
+import mapServerQueue from './jukebox/mapServerQueue'
+import { mapToAudioLists } from '../reducers/playerReducer'
 import { sendNotification } from '../utils'
 import subsonic from '../subsonic'
 import locale from './locale'
@@ -54,6 +56,9 @@ const Player = () => {
   const [playbackDevice, setPlaybackDevice] = useState('local')
   const [switchingDevice, setSwitchingDevice] = useState(false)
   const [playbackError, setPlaybackError] = useState('')
+  const [serverQueue, setServerQueue] = useState([])
+  const [serverIndex, setServerIndex] = useState(-1)
+  const serverQueueRef = useRef([])
 
   const playbackController = useMemo(
     () => new PlaybackController(new JukeboxAudioAdapter(jukebox)),
@@ -63,6 +68,38 @@ const Player = () => {
   useEffect(() => {
     return () => playbackController.destroy()
   }, [playbackController])
+
+  useEffect(() => {
+    if (playbackDevice !== 'server') return
+
+    const adapter = playbackController.adapter
+
+    const synchronize = (snapshot, event) => {
+      if (event === 'error') {
+        setPlaybackError(adapter.lastError?.message || 'Jukebox error')
+        return
+      }
+
+      try {
+        const queue = mapServerQueue(
+          snapshot.entry || [],
+          serverQueueRef.current,
+          mapToAudioLists,
+        )
+
+        serverQueueRef.current = queue
+        setServerQueue(queue)
+        setServerIndex(snapshot.currentIndex)
+      } catch (error) {
+        setPlaybackError(error.message)
+      }
+    }
+
+    const unsubscribe = adapter.subscribe(synchronize)
+    synchronize(adapter.getState())
+
+    return unsubscribe
+  }, [playbackDevice, playbackController])
 
   const handlePlaybackDeviceChange = useCallback(
     async (device) => {
@@ -83,6 +120,16 @@ const Player = () => {
           index,
         })
 
+        const snapshot = playbackController.adapter.getState()
+        const mappedQueue = mapServerQueue(
+          snapshot.entry || [],
+          queue,
+          mapToAudioLists,
+        )
+
+        serverQueueRef.current = mappedQueue
+        setServerQueue(mappedQueue)
+        setServerIndex(snapshot.currentIndex)
         setPlaybackDevice('server')
         setHeartbeatTrackId(null)
         setCurrentTrackId(null)
@@ -177,7 +224,9 @@ const Player = () => {
     }
   }, [playerState.queue, playerState.savedPlayIndex])
 
-  const visible = authenticated && playerState.queue.length > 0
+  const visible = authenticated && (
+    playbackDevice === 'server' || playerState.queue.length > 0
+  )
   const isRadio = playerState.current?.isRadio || false
   const classes = useStyle({
     isRadio,
@@ -292,12 +341,24 @@ const Player = () => {
   )
 
   const options = useMemo(() => {
-    const current = playerState.current || {}
+    const remote = playbackDevice === 'server'
+    const current = remote
+      ? serverQueue[serverIndex] || {}
+      : playerState.current || {}
+
     return {
       ...defaultOptions,
-      audioLists: playerState.queue.map((item) => item),
-      playIndex: playerState.playIndex,
+      audioLists: remote
+        ? serverQueue
+        : playerState.queue.map((item) => item),
+      externalPlayback: remote
+        ? playbackController.adapter
+        : null,
+      onExternalPlaybackError: (error) =>
+        setPlaybackError(error.message),
+      playIndex: remote ? serverIndex : playerState.playIndex,
       autoPlay:
+        !remote &&
         playerState.queue.length > 0 &&
         playerState.autoPlay !== false &&
         (playerState.clear || playerState.playIndex === 0),
@@ -312,7 +373,9 @@ const Player = () => {
         />
       ),
       defaultVolume: isMobilePlayer ? 1 : playerState.volume,
-      showMediaSession: !current.isRadio,
+      showMediaSession: !remote && !current.isRadio,
+      showDestroy: !remote,
+      showLyric: !remote,
     }
   }, [
     playerState,
@@ -321,6 +384,9 @@ const Player = () => {
     playbackDevice,
     switchingDevice,
     handlePlaybackDeviceChange,
+    playbackController,
+    serverQueue,
+    serverIndex,
   ])
 
   const onAudioListsChange = useCallback(
@@ -546,7 +612,7 @@ const Player = () => {
         </div>
       )}
 
-      {(switchingDevice || playbackDevice === 'server') && (
+      {switchingDevice && (
         <div style={{
           position: 'fixed',
           inset: 0,
@@ -557,53 +623,46 @@ const Player = () => {
           justifyContent: 'center',
           color: '#fff',
         }}>
-          <div style={{
-            background: '#303030',
-            padding: 24,
-            borderRadius: 8,
-          }}>
-            <h3>
-              {switchingDevice
-                ? 'Transferring playback...'
-                : 'Home Server playback'}
-            </h3>
-
-            {!switchingDevice && (
-              <>
-                <p>Server playback is active.</p>
-                <button onClick={async () => {
-                  try {
-                    await playbackController.adapter.pause()
-                    playbackController.destroy()
-                    window.location.reload()
-                  } catch (error) {
-                    setPlaybackError(error.message)
-                    window.alert(error.message)
-                  }
-                }}>
-                  Stop server and reload
-                </button>
-              </>
-            )}
-          </div>
+          Transferring playback...
         </div>
       )}
 
       <ReactJkMusicPlayer
+        key={playbackDevice}
         {...options}
         className={classes.player}
-        onAudioListsChange={onAudioListsChange}
-        onAudioVolumeChange={onAudioVolumeChange}
-        onAudioProgress={onAudioProgress}
-        onAudioPlay={onAudioPlay}
-        onAudioPlayTrackChange={onAudioPlayTrackChange}
-        onAudioPause={onAudioPause}
+        onAudioListsChange={
+          playbackDevice === 'local' ? onAudioListsChange : undefined
+        }
+        onAudioVolumeChange={
+          playbackDevice === 'local' ? onAudioVolumeChange : undefined
+        }
+        onAudioProgress={
+          playbackDevice === 'local' ? onAudioProgress : undefined
+        }
+        onAudioPlay={
+          playbackDevice === 'local' ? onAudioPlay : undefined
+        }
+        onAudioPlayTrackChange={
+          playbackDevice === 'local' ? onAudioPlayTrackChange : undefined
+        }
+        onAudioPause={
+          playbackDevice === 'local' ? onAudioPause : undefined
+        }
         onPlayModeChange={(mode) => dispatch(setPlayMode(mode))}
-        onAudioEnded={onAudioEnded}
+        onAudioEnded={
+          playbackDevice === 'local' ? onAudioEnded : undefined
+        }
         onCoverClick={onCoverClick}
-        onAudioError={onAudioError}
-        onBeforeDestroy={onBeforeDestroy}
-        getAudioInstance={setAudioInstance}
+        onAudioError={
+          playbackDevice === 'local' ? onAudioError : undefined
+        }
+        onBeforeDestroy={
+          playbackDevice === 'local' ? onBeforeDestroy : undefined
+        }
+        getAudioInstance={
+          playbackDevice === 'local' ? setAudioInstance : undefined
+        }
       />
       {playbackDevice === 'local' && !switchingDevice && (
         <GlobalHotKeys handlers={handlers} keyMap={keyMap} allowChanges />
