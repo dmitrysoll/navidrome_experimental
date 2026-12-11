@@ -40,6 +40,14 @@ import keyHandlers from './keyHandlers'
 import { calculateGain } from '../utils/calculateReplayGain'
 import { detectBrowserProfile, decisionService } from '../transcode'
 
+const getPlaybackDeviceKey = () =>
+  `navidrome.playbackDevice.${localStorage.getItem('userId') || 'anonymous'}`
+
+const getSavedPlaybackDevice = () =>
+  localStorage.getItem(getPlaybackDeviceKey()) === 'server'
+    ? 'server'
+    : 'local'
+
 const Player = () => {
   const theme = useCurrentTheme()
   const translate = useTranslate()
@@ -55,6 +63,12 @@ const Player = () => {
   const [audioInstance, setAudioInstance] = useState(null)
   const [playbackDevice, setPlaybackDevice] = useState('local')
   const [switchingDevice, setSwitchingDevice] = useState(false)
+  const [restoringDevice, setRestoringDevice] = useState(
+    () => getSavedPlaybackDevice() === 'server',
+  )
+  const [suppressLocalAutoplay, setSuppressLocalAutoplay] = useState(
+    () => getSavedPlaybackDevice() === 'server',
+  )
   const [playbackError, setPlaybackError] = useState('')
   const [serverQueue, setServerQueue] = useState([])
   const [serverIndex, setServerIndex] = useState(-1)
@@ -101,6 +115,26 @@ const Player = () => {
     return unsubscribe
   }, [playbackDevice, playbackController])
 
+  const activateServerPlayback = useCallback((previousQueue = []) => {
+    const snapshot = playbackController.adapter.getState()
+
+    const mappedQueue = mapServerQueue(
+      snapshot.entry || [],
+      previousQueue,
+      mapToAudioLists,
+    )
+
+    serverQueueRef.current = mappedQueue
+    setServerQueue(mappedQueue)
+    setServerIndex(snapshot.currentIndex)
+    setPlaybackDevice('server')
+    setHeartbeatTrackId(null)
+    setCurrentTrackId(null)
+    setAudioInstance(null)
+
+    localStorage.setItem(getPlaybackDeviceKey(), 'server')
+  }, [playbackController])
+
   const handlePlaybackDeviceChange = useCallback(
     async (device) => {
       if (device !== 'server' || playbackController.switching) return
@@ -114,25 +148,20 @@ const Player = () => {
           (item) => item.uuid === playerState.current?.uuid,
         )
 
-        await playbackController.switchToServer({
-          audio: audioInstance,
-          queue,
-          index,
-        })
+        if (!audioInstance || !queue.length || index < 0 ||
+            queue.some((item) => item.isRadio || !item.trackId)) {
+          await playbackController.connectToServer({
+            audio: audioInstance,
+          })
+        } else {
+          await playbackController.switchToServer({
+            audio: audioInstance,
+            queue,
+            index,
+          })
+        }
 
-        const snapshot = playbackController.adapter.getState()
-        const mappedQueue = mapServerQueue(
-          snapshot.entry || [],
-          queue,
-          mapToAudioLists,
-        )
-
-        serverQueueRef.current = mappedQueue
-        setServerQueue(mappedQueue)
-        setServerIndex(snapshot.currentIndex)
-        setPlaybackDevice('server')
-        setHeartbeatTrackId(null)
-        setCurrentTrackId(null)
+        activateServerPlayback(queue)
 
         console.info(
           '[PlaybackDevice] Server state:',
@@ -145,7 +174,8 @@ const Player = () => {
         setSwitchingDevice(false)
       }
     },
-    [audioInstance, playerState, playbackController],
+    [audioInstance, playerState, playbackController,
+      activateServerPlayback],
   )
   const isDesktop = useMediaQuery('(min-width:810px)')
   const isMobilePlayer =
@@ -155,8 +185,64 @@ const Player = () => {
 
   const { authenticated } = useAuthState()
 
+  useEffect(() => {
+    if (!authenticated || !restoringDevice) return
+
+    let active = true
+
+    const restore = async () => {
+      try {
+        await playbackController.connectToServer()
+
+        if (!active) {
+          playbackController.destroy()
+          return
+        }
+
+        activateServerPlayback()
+        setPlaybackError('')
+      } catch (error) {
+        if (active) {
+          setPlaybackError(
+            'Unable to reconnect to Home Server: ' + error.message,
+          )
+        }
+      } finally {
+        if (active) setRestoringDevice(false)
+      }
+    }
+
+    restore()
+
+    return () => {
+      active = false
+    }
+  }, [
+    authenticated,
+    restoringDevice,
+    playbackController,
+    activateServerPlayback,
+  ])
+
   // Keep a ref to playerState so the mount effect can read the latest value
   // without re-triggering on every queue/position change
+  useEffect(() => {
+    if (!restoringDevice && suppressLocalAutoplay &&
+        playbackDevice === 'local') {
+      const enableLocalPlayback = () => {
+        setSuppressLocalAutoplay(false)
+      }
+
+      window.addEventListener('pointerdown', enableLocalPlayback, {
+        once: true,
+      })
+
+      return () => {
+        window.removeEventListener('pointerdown', enableLocalPlayback)
+      }
+    }
+  }, [restoringDevice, suppressLocalAutoplay, playbackDevice])
+
   const playerStateRef = useRef(playerState)
   playerStateRef.current = playerState
 
@@ -359,6 +445,8 @@ const Player = () => {
       playIndex: remote ? serverIndex : playerState.playIndex,
       autoPlay:
         !remote &&
+        !restoringDevice &&
+        !suppressLocalAutoplay &&
         playerState.queue.length > 0 &&
         playerState.autoPlay !== false &&
         (playerState.clear || playerState.playIndex === 0),
@@ -387,6 +475,8 @@ const Player = () => {
     playbackController,
     serverQueue,
     serverIndex,
+    restoringDevice,
+    suppressLocalAutoplay,
   ])
 
   const onAudioListsChange = useCallback(
@@ -612,7 +702,7 @@ const Player = () => {
         </div>
       )}
 
-      {switchingDevice && (
+      {(switchingDevice || restoringDevice) && (
         <div style={{
           position: 'fixed',
           inset: 0,
@@ -623,10 +713,13 @@ const Player = () => {
           justifyContent: 'center',
           color: '#fff',
         }}>
-          Transferring playback...
+          {restoringDevice
+            ? 'Connecting to Home Server...'
+            : 'Transferring playback...'}
         </div>
       )}
 
+      {!restoringDevice && (
       <ReactJkMusicPlayer
         key={playbackDevice}
         {...options}
@@ -664,7 +757,10 @@ const Player = () => {
           playbackDevice === 'local' ? setAudioInstance : undefined
         }
       />
-      {playbackDevice === 'local' && !switchingDevice && (
+      )}
+
+      {playbackDevice === 'local' &&
+        !switchingDevice && !restoringDevice && (
         <GlobalHotKeys handlers={handlers} keyMap={keyMap} allowChanges />
       )}
     </ThemeProvider>

@@ -5,6 +5,29 @@ export default class PlaybackController {
     this.switching = false
   }
 
+  async connectToServer({ audio } = {}) {
+    if (this.switching || this.device === 'server') {
+      return
+    }
+
+    this.switching = true
+
+    try {
+      await this.adapter.refreshQueue()
+
+      if (audio && !audio.paused) {
+        audio.pause()
+      }
+
+      this.device = 'server'
+      this.adapter.startMonitoring()
+
+      return this.adapter.state
+    } finally {
+      this.switching = false
+    }
+  }
+
   async switchToServer({ audio, queue, index }) {
     if (this.switching || this.device === 'server') {
       return
@@ -39,7 +62,11 @@ export default class PlaybackController {
       await this.adapter.refreshQueue()
 
       if (!this.adapter.paused) {
-        throw new Error('Home Server is already playing')
+        audio.pause()
+        this.device = 'server'
+        this.adapter.startMonitoring()
+
+        return this.adapter.state
       }
 
       audio.pause()

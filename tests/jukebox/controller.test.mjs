@@ -118,19 +118,22 @@ test('Transfer paused playback without starting server', async () => {
   assert.ok(!calls.some(([name]) => name === 'server.playByIndex'))
 })
 
-test('Do not interrupt active server playback', async () => {
-  const { controller, input, audio, calls } = setup({
+test('Connect without interrupting active server playback', async () => {
+  const { controller, input, audio, adapter, calls } = setup({
     serverPlaying: true,
   })
 
-  await assert.rejects(
-    controller.switchToServer(input),
-    /already playing/,
-  )
+  await controller.switchToServer(input)
 
-  assert.equal(controller.device, 'local')
-  assert.equal(audio.paused, false)
-  assert.deepEqual(calls, [['server.refreshQueue']])
+  assert.equal(controller.device, 'server')
+  assert.equal(audio.paused, true)
+  assert.equal(adapter.paused, false)
+
+  assert.deepEqual(calls, [
+    ['server.refreshQueue'],
+    ['local.pause'],
+    ['server.startMonitoring'],
+  ])
 })
 
 test('Reject empty queue', async () => {
@@ -247,6 +250,116 @@ test('Destroy controller without stopping server playback', async () => {
 
   await controller.switchToServer(input)
 
+  controller.destroy()
+
+  assert.equal(adapter.paused, false)
+  assert.deepEqual(calls.at(-1), ['server.stopMonitoring'])
+})
+
+test('Connect directly to active server playback', async () => {
+  const { controller, adapter, calls } = setup({
+    serverPlaying: true,
+  })
+
+  await controller.connectToServer()
+
+  assert.equal(controller.device, 'server')
+  assert.equal(adapter.paused, false)
+
+  assert.deepEqual(calls, [
+    ['server.refreshQueue'],
+    ['server.startMonitoring'],
+  ])
+})
+
+test('Connect to paused server without starting playback', async () => {
+  const { controller, adapter, calls } = setup()
+
+  await controller.connectToServer()
+
+  assert.equal(controller.device, 'server')
+  assert.equal(adapter.paused, true)
+
+  assert.deepEqual(calls, [
+    ['server.refreshQueue'],
+    ['server.startMonitoring'],
+  ])
+})
+
+test('Connect and pause local playback', async () => {
+  const { controller, audio, calls } = setup({
+    serverPlaying: true,
+  })
+
+  await controller.connectToServer({ audio })
+
+  assert.equal(audio.paused, true)
+
+  assert.deepEqual(calls, [
+    ['server.refreshQueue'],
+    ['local.pause'],
+    ['server.startMonitoring'],
+  ])
+})
+
+test('Connect without changing server state', async () => {
+  const { controller, adapter } = setup({
+    serverPlaying: true,
+  })
+
+  adapter.state = {
+    currentIndex: 2,
+    position: 87,
+    gain: 0.6,
+    playing: true,
+    entry: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+  }
+
+  const before = JSON.parse(JSON.stringify(adapter.state))
+  const result = await controller.connectToServer()
+
+  assert.deepEqual(result, before)
+  assert.deepEqual(adapter.state, before)
+})
+
+test('Connection failure preserves local playback', async () => {
+  const { controller, adapter, audio, calls } = setup()
+
+  adapter.refreshQueue = async () => {
+    throw new Error('Server unavailable')
+  }
+
+  await assert.rejects(
+    controller.connectToServer({ audio }),
+    /Server unavailable/,
+  )
+
+  assert.equal(controller.device, 'local')
+  assert.equal(controller.switching, false)
+  assert.equal(audio.paused, false)
+  assert.equal(calls.length, 0)
+})
+
+test('Ignore concurrent connection requests', async () => {
+  const { controller, calls } = setup()
+
+  await Promise.all([
+    controller.connectToServer(),
+    controller.connectToServer(),
+  ])
+
+  assert.deepEqual(calls, [
+    ['server.refreshQueue'],
+    ['server.startMonitoring'],
+  ])
+})
+
+test('Disconnect monitoring without stopping server', async () => {
+  const { controller, adapter, calls } = setup({
+    serverPlaying: true,
+  })
+
+  await controller.connectToServer()
   controller.destroy()
 
   assert.equal(adapter.paused, false)
