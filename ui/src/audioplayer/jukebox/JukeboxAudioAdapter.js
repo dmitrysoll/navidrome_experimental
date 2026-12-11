@@ -41,6 +41,32 @@ export default class JukeboxAudioAdapter extends EventTarget {
     return this.currentTrack?.duration ?? 0
   }
 
+  getState() {
+    return {
+      playing: this.state.playing,
+      position: this.currentTime,
+      duration: this.duration,
+      gain: this.volume,
+      currentIndex: this.currentIndex,
+      currentTrack: this.currentTrack,
+      entry: [...this.state.entry],
+    }
+  }
+
+  subscribe(listener) {
+    const handler = (event) => {
+      listener(this.getState(), event.type)
+    }
+
+    this.addEventListener('statuschange', handler)
+    this.addEventListener('error', handler)
+
+    return () => {
+      this.removeEventListener('statuschange', handler)
+      this.removeEventListener('error', handler)
+    }
+  }
+
   emit(name) {
     this.dispatchEvent(new Event(name))
   }
