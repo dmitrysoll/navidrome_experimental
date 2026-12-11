@@ -63,6 +63,18 @@ function createMock() {
       return { ...state }
     },
 
+    async add(ids) {
+      calls.push(['add', ids])
+      entry.push(...ids.map(id => ({
+        id,
+        duration: 180,
+      })))
+      if (state.currentIndex < 0 && entry.length) {
+        state.currentIndex = 0
+      }
+      return { ...state }
+    },
+
     async clear() {
       calls.push(['clear'])
       entry = []
@@ -291,4 +303,98 @@ test('Stop monitoring without stopping playback', async () => {
   assert.equal(adapter.timer, null)
   assert.equal(adapter.paused, false)
   assert.equal(calls.some(call => call[0] === 'stop'), false)
+})
+
+
+test('Replace queue and start playback', async () => {
+  const { adapter, calls } = createMock()
+
+  await adapter.replaceAndPlay(['a', 'b', 'c'], 1)
+
+  assert.deepEqual(calls, [
+    ['set', ['a', 'b', 'c']],
+    ['skip', 1, 0],
+    ['start'],
+    ['get'],
+  ])
+
+  assert.equal(adapter.currentTrack.id, 'b')
+  assert.equal(adapter.paused, false)
+  assert.equal(adapter.currentIndex, 1)
+})
+
+test('Replace and play rejects empty queue', async () => {
+  const { adapter, calls } = createMock()
+
+  await assert.rejects(
+    adapter.replaceAndPlay([]),
+    /Invalid playback queue/,
+  )
+
+  assert.deepEqual(calls, [])
+})
+
+test('Replace and play rejects invalid index', async () => {
+  const { adapter, calls } = createMock()
+
+  await assert.rejects(
+    adapter.replaceAndPlay(['a'], 5),
+    /Invalid playback queue/,
+  )
+
+  assert.deepEqual(calls, [])
+})
+
+test('Append tracks without interrupting playback', async () => {
+  const { adapter, calls } = createMock()
+
+  await adapter.refreshQueue()
+  await adapter.playByIndex(1, 45)
+
+  calls.length = 0
+
+  await adapter.appendTracks(['new-1', 'new-2'])
+
+  assert.deepEqual(calls, [
+    ['add', ['new-1', 'new-2']],
+    ['get'],
+  ])
+
+  assert.equal(adapter.currentTrack.id, 'track-2')
+  assert.equal(adapter.currentTime, 45)
+  assert.equal(adapter.paused, false)
+  assert.equal(adapter.state.entry.length, 5)
+})
+
+test('Catalog and player commands execute sequentially', async () => {
+  const { adapter, calls } = createMock()
+
+  await Promise.all([
+    adapter.replaceAndPlay(['a', 'b', 'c'], 0),
+    adapter.playNext(),
+    adapter.setVolume(0.5),
+  ])
+
+  assert.deepEqual(calls, [
+    ['set', ['a', 'b', 'c']],
+    ['skip', 0, 0],
+    ['start'],
+    ['get'],
+    ['skip', 1, 0],
+    ['start'],
+    ['setGain', 0.5],
+  ])
+
+  assert.equal(adapter.currentTrack.id, 'b')
+  assert.equal(adapter.volume, 0.5)
+})
+
+test('Append tracks preserves paused playback', async () => {
+  const { adapter } = createMock()
+
+  await adapter.refreshQueue()
+  await adapter.appendTracks(['new-1'])
+
+  assert.equal(adapter.paused, true)
+  assert.equal(adapter.state.entry.length, 4)
 })

@@ -157,6 +157,41 @@ export default class JukeboxAudioAdapter extends EventTarget {
     })
   }
 
+  replaceAndPlay(ids, index = 0) {
+    return this.execute(async () => {
+      if (!ids.length || !Number.isInteger(index) ||
+          index < 0 || index >= ids.length) {
+        throw new Error('Invalid playback queue')
+      }
+
+      await this.client.set(ids)
+      await this.client.skip(index, 0)
+      await this.client.start()
+
+      const result = await this.client.get()
+
+      return {
+        ...result,
+        entry: result.entry ?? [],
+      }
+    })
+  }
+
+  appendTracks(ids) {
+    return this.execute(async () => {
+      if (ids.length) {
+        await this.client.add(ids)
+      }
+
+      const result = await this.client.get()
+
+      return {
+        ...result,
+        entry: result.entry ?? [],
+      }
+    })
+  }
+
   play() {
     return this.execute(() => this.client.start())
   }
