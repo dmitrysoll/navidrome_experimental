@@ -69,6 +69,32 @@ func (pd *Queue) Add(items model.MediaFiles) {
 	}
 }
 
+// InsertNext inserts media files immediately after the current track
+// without changing the current playback index.
+func (pd *Queue) InsertNext(items model.MediaFiles) {
+	if len(items) == 0 {
+		return
+	}
+
+	if pd.IsEmpty() {
+		pd.Add(items)
+		return
+	}
+
+	index := max(0, min(pd.Index+1, len(pd.Items)))
+
+	queue := make(model.MediaFiles, 0, len(pd.Items)+len(items))
+	queue = append(queue, pd.Items[:index]...)
+	queue = append(queue, items...)
+	queue = append(queue, pd.Items[index:]...)
+
+	pd.Items = queue
+
+	if pd.Index == -1 {
+		pd.Index = 0
+	}
+}
+
 // empties whole queue
 func (pd *Queue) Clear() {
 	pd.Index = -1

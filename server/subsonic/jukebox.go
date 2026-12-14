@@ -13,17 +13,18 @@ import (
 )
 
 const (
-	ActionGet     = "get"
-	ActionStatus  = "status"
-	ActionSet     = "set"
-	ActionStart   = "start"
-	ActionStop    = "stop"
-	ActionSkip    = "skip"
-	ActionAdd     = "add"
-	ActionClear   = "clear"
-	ActionRemove  = "remove"
-	ActionShuffle = "shuffle"
-	ActionSetGain = "setGain"
+	ActionGet        = "get"
+	ActionStatus     = "status"
+	ActionSet        = "set"
+	ActionStart      = "start"
+	ActionStop       = "stop"
+	ActionSkip       = "skip"
+	ActionAdd        = "add"
+	ActionInsertNext = "insertNext"
+	ActionClear      = "clear"
+	ActionRemove     = "remove"
+	ActionShuffle    = "shuffle"
+	ActionSetGain    = "setGain"
 )
 
 func (api *Router) JukeboxControl(r *http.Request) (*responses.Subsonic, error) {
@@ -84,6 +85,9 @@ func (api *Router) JukeboxControl(r *http.Request) (*responses.Subsonic, error) 
 	case ActionAdd:
 		ids := p.Strings("id")
 		return createResponse(pb.Add(ctx, ids))
+	case ActionInsertNext:
+		ids := p.Strings("id")
+		return createResponse(pb.InsertNext(ctx, ids))
 	case ActionClear:
 		return createResponse(pb.Clear(ctx))
 	case ActionRemove:
