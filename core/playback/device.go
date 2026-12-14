@@ -32,7 +32,7 @@ type playbackDevice struct {
 	DeviceName           string
 	PlaybackQueue        *Queue
 	Gain                 float32
-	PlaybackDone         chan bool
+	PlaybackDone         chan *mpv.MpvTrack
 	ActiveTrack          Track
 	startTrackSwitcher   sync.Once
 }
@@ -71,7 +71,7 @@ func NewPlaybackDevice(ctx context.Context, playbackServer PlaybackServer, name 
 		DeviceName:           deviceName,
 		Gain:                 DefaultGain,
 		PlaybackQueue:        NewQueue(),
-		PlaybackDone:         make(chan bool),
+		PlaybackDone:         make(chan *mpv.MpvTrack),
 	}
 }
 
@@ -361,34 +361,11 @@ func (pd *playbackDevice) isPlaying() bool {
 }
 
 func (pd *playbackDevice) trackSwitcherGoroutine() {
-	log.Debug("Started trackSwitcher goroutine", "device", pd)
+	log.Debug("Started trackSwitcher goroutine", "device", pd.Name)
 	for {
 		select {
-		case <-pd.PlaybackDone:
-			func() {
-				pd.stateMu.Lock()
-				defer pd.stateMu.Unlock()
-
-				log.Debug("Track switching detected")
-				if pd.ActiveTrack != nil {
-					pd.ActiveTrack.Close()
-					pd.ActiveTrack = nil
-				}
-
-				if !pd.PlaybackQueue.IsAtLastElement() {
-					pd.PlaybackQueue.IncreaseIndex()
-					log.Debug("Switching to next song", "queue", pd.PlaybackQueue.String())
-					err := pd.switchActiveTrackByIndex(pd.PlaybackQueue.Index)
-					if err != nil {
-						log.Error("Error switching track", err)
-					}
-					if pd.ActiveTrack != nil {
-						pd.ActiveTrack.Unpause()
-					}
-				} else {
-					log.Debug("There is no song left in the playlist. Finish.")
-				}
-			}()
+		case finishedTrack := <-pd.PlaybackDone:
+			pd.handlePlaybackDone(finishedTrack)
 		case <-pd.serviceCtx.Done():
 			log.Debug("Stopping trackSwitcher goroutine", "device", pd.Name)
 			return
@@ -410,4 +387,34 @@ func (pd *playbackDevice) switchActiveTrackByIndex(index int) error {
 	pd.ActiveTrack = track
 	pd.ActiveTrack.SetVolume(pd.Gain)
 	return nil
+}
+
+func (pd *playbackDevice) handlePlaybackDone(finishedTrack *mpv.MpvTrack) {
+	pd.stateMu.Lock()
+	defer pd.stateMu.Unlock()
+
+	if finishedTrack == nil || pd.ActiveTrack != finishedTrack {
+		log.Debug("Ignoring stale playback completion event")
+		return
+	}
+
+	log.Debug("Track switching detected")
+	if pd.ActiveTrack != nil {
+		pd.ActiveTrack.Close()
+		pd.ActiveTrack = nil
+	}
+
+	if !pd.PlaybackQueue.IsAtLastElement() {
+		pd.PlaybackQueue.IncreaseIndex()
+		log.Debug("Switching to next song", "queue", pd.PlaybackQueue.String())
+		err := pd.switchActiveTrackByIndex(pd.PlaybackQueue.Index)
+		if err != nil {
+			log.Error("Error switching track", err)
+		}
+		if pd.ActiveTrack != nil {
+			pd.ActiveTrack.Unpause()
+		}
+	} else {
+		log.Debug("There is no song left in the playlist. Finish.")
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/dexterlb/mpvipc"
@@ -18,14 +19,14 @@ import (
 
 type MpvTrack struct {
 	MediaFile     model.MediaFile
-	PlaybackDone  chan bool
+	PlaybackDone  chan *MpvTrack
 	Conn          *mpvipc.Connection
 	IPCSocketName string
 	Exe           *Executor
-	CloseCalled   bool
+	CloseCalled   atomic.Bool
 }
 
-func NewTrack(ctx context.Context, playbackDoneChannel chan bool, deviceName string, mf model.MediaFile) (*MpvTrack, error) {
+func NewTrack(ctx context.Context, playbackDoneChannel chan *MpvTrack, deviceName string, mf model.MediaFile) (*MpvTrack, error) {
 	log.Debug("Loading track", "trackPath", mf.Path, "mediaType", mf.ContentType())
 
 	if _, err := mpvCommand(); err != nil {
@@ -59,13 +60,16 @@ func NewTrack(ctx context.Context, playbackDoneChannel chan bool, deviceName str
 		return nil, err
 	}
 
-	theTrack := &MpvTrack{MediaFile: mf, PlaybackDone: playbackDoneChannel, Conn: conn, IPCSocketName: tmpSocketName, Exe: &exe, CloseCalled: false}
+	theTrack := &MpvTrack{MediaFile: mf, PlaybackDone: playbackDoneChannel, Conn: conn, IPCSocketName: tmpSocketName, Exe: &exe}
 
 	go func() {
 		conn.WaitUntilClosed()
 		log.Info("Hitting end-of-stream, signalling on channel")
-		if !theTrack.CloseCalled {
-			playbackDoneChannel <- true
+		if !theTrack.CloseCalled.Load() {
+			select {
+			case playbackDoneChannel <- theTrack:
+			case <-ctx.Done():
+			}
 		}
 	}()
 
@@ -108,7 +112,9 @@ func (t *MpvTrack) Pause() {
 
 func (t *MpvTrack) Close() {
 	log.Debug("Closing resources", "track", t)
-	t.CloseCalled = true
+	if t.CloseCalled.Swap(true) {
+		return
+	}
 	// trying to shutdown mpv process using socket
 	if t.isSocketFilePresent() {
 		log.Debug("sending shutdown command")
