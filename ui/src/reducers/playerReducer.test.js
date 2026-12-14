@@ -5,6 +5,7 @@ import {
   PLAYER_CURRENT,
   PLAYER_REFRESH_QUEUE,
   PLAYER_UPDATE_SKIPPED,
+  PLAYER_RESTORE_QUEUE,
 } from '../actions'
 
 describe('playerReducer', () => {
@@ -268,5 +269,99 @@ describe('playerReducer', () => {
       const result = playerReducer(state, action)
       expect(result.current.song.skipped).toBe(false)
     })
+  })
+})
+
+describe('PLAYER_RESTORE_QUEUE', () => {
+  const queue = [
+    { trackId: 's1', uuid: 'a', name: 'Song 1' },
+    { trackId: 's2', uuid: 'b', name: 'Song 2' },
+    { trackId: 's1', uuid: 'c', name: 'Song 1' },
+  ]
+
+  const restore = (index = 1, tracks = queue, volume = 0.6) =>
+    playerReducer(undefined, {
+      type: PLAYER_RESTORE_QUEUE,
+      data: { queue: tracks, index, volume },
+    })
+
+  it('preserves queue order', () => {
+    expect(restore().queue).toEqual(queue)
+  })
+
+  it('preserves duplicate tracks and their identities', () => {
+    const result = restore()
+
+    expect(result.queue.map((item) => item.trackId)).toEqual(['s1', 's2', 's1'])
+
+    expect(result.queue.map((item) => item.uuid)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('restores the selected track', () => {
+    const result = restore(2)
+
+    expect(result.current).toEqual(queue[2])
+    expect(result.playIndex).toBe(2)
+    expect(result.savedPlayIndex).toBe(2)
+  })
+
+  it('restores volume', () => {
+    expect(restore(1, queue, 0.35).volume).toBe(0.35)
+  })
+
+  it('preserves zero volume', () => {
+    expect(restore(1, queue, 0).volume).toBe(0)
+  })
+
+  it('prevents premature autoplay', () => {
+    const result = restore()
+
+    expect(result.autoPlay).toBe(false)
+    expect(result.clear).toBe(false)
+  })
+
+  it('handles an empty queue', () => {
+    const result = restore(-1, [])
+
+    expect(result.queue).toEqual([])
+    expect(result.current).toEqual({})
+    expect(result.playIndex).toBeUndefined()
+    expect(result.savedPlayIndex).toBe(0)
+  })
+
+  it('clamps a negative index', () => {
+    expect(restore(-1).playIndex).toBe(0)
+  })
+
+  it('clamps an index beyond the queue', () => {
+    expect(restore(99).playIndex).toBe(2)
+  })
+
+  it('creates a separate queue array', () => {
+    expect(restore().queue).not.toBe(queue)
+  })
+
+  it('preserves explicitly queued skipped tracks', () => {
+    const tracks = [{ ...queue[0], song: { skipped: true } }, queue[1]]
+
+    expect(restore(0, tracks).queue).toEqual(tracks)
+  })
+
+  it('replaces the previous local queue', () => {
+    const previousState = {
+      queue: [{ trackId: 'old', uuid: 'old' }],
+      current: { trackId: 'old', uuid: 'old' },
+      volume: 1,
+      mode: 'order',
+    }
+
+    const result = playerReducer(previousState, {
+      type: PLAYER_RESTORE_QUEUE,
+      data: { queue, index: 1, volume: 0.6 },
+    })
+
+    expect(result.queue).toEqual(queue)
+    expect(result.current).toEqual(queue[1])
+    expect(result.mode).toBe('order')
   })
 })

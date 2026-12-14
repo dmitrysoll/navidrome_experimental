@@ -13,6 +13,7 @@ import {
   PLAYER_SET_MODE,
   PLAYER_REFRESH_QUEUE,
   PLAYER_UPDATE_SKIPPED,
+  PLAYER_RESTORE_QUEUE,
 } from '../actions'
 import config from '../config'
 
@@ -237,6 +238,26 @@ const reduceUpdateSkipped = (state, { data: { trackId, skipped } }) => {
 export const playerReducer = (previousState = initialState, payload) => {
   const { type } = payload
   switch (type) {
+    case PLAYER_RESTORE_QUEUE: {
+      const { queue, index, volume } = payload.data
+
+      const playIndex =
+        queue.length > 0
+          ? Math.max(0, Math.min(index, queue.length - 1))
+          : undefined
+
+      return {
+        ...previousState,
+        queue: queue.slice(),
+        current: queue[playIndex] || {},
+        playIndex,
+        savedPlayIndex: playIndex ?? 0,
+        volume,
+        clear: false,
+        autoPlay: false,
+      }
+    }
+
     case PLAYER_CLEAR_QUEUE:
       return reduceClearQueue()
     case PLAYER_PLAY_TRACKS:

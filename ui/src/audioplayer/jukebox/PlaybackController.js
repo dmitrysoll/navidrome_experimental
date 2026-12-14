@@ -74,9 +74,7 @@ export default class PlaybackController {
 
       serverTouched = true
 
-      await this.adapter.setQueue(
-        queue.map((item) => item.trackId),
-      )
+      await this.adapter.setQueue(queue.map((item) => item.trackId))
 
       await this.adapter.setVolume(volume)
 
@@ -105,6 +103,85 @@ export default class PlaybackController {
 
       if (localPaused && wasPlaying) {
         await audio.play()
+      }
+
+      throw error
+    } finally {
+      this.switching = false
+    }
+  }
+
+  async switchToLocal({ prepareLocal, cancelLocal }) {
+    if (this.switching || this.device !== 'server') {
+      return
+    }
+
+    if (
+      typeof prepareLocal !== 'function' ||
+      typeof cancelLocal !== 'function'
+    ) {
+      throw new Error('Local playback handlers are unavailable')
+    }
+
+    this.switching = true
+
+    let wasPlaying = false
+    let serverPaused = false
+    let localTouched = false
+
+    try {
+      await this.adapter.refreshQueue()
+
+      const before = this.adapter.getState()
+      wasPlaying = before.playing
+
+      if (wasPlaying) {
+        await this.adapter.pause()
+        serverPaused = true
+      }
+
+      await this.adapter.refreshQueue()
+
+      const snapshot = {
+        ...this.adapter.getState(),
+        playing: wasPlaying,
+      }
+
+      if (this.adapter.getState().playing) {
+        throw new Error('Server playback is still active')
+      }
+
+      this.adapter.stopMonitoring()
+
+      localTouched = true
+      await prepareLocal(snapshot)
+
+      this.device = 'local'
+
+      return snapshot
+    } catch (error) {
+      if (localTouched) {
+        try {
+          await cancelLocal()
+        } catch (cancelError) {
+          this.adapter.startMonitoring()
+
+          throw new Error(
+            'Local playback state is uncertain: ' + cancelError.message,
+          )
+        }
+      }
+
+      try {
+        if (serverPaused && wasPlaying) {
+          await this.adapter.play()
+        }
+      } catch (resumeError) {
+        throw new Error(
+          'Unable to resume server playback: ' + resumeError.message,
+        )
+      } finally {
+        this.adapter.startMonitoring()
       }
 
       throw error

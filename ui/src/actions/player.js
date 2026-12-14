@@ -120,3 +120,10 @@ export const updateQueueSkipped = (trackId, skipped) => ({
   type: PLAYER_UPDATE_SKIPPED,
   data: { trackId, skipped },
 })
+
+export const PLAYER_RESTORE_QUEUE = 'PLAYER_RESTORE_QUEUE'
+
+export const restorePlaybackQueue = (data) => ({
+  type: PLAYER_RESTORE_QUEUE,
+  data,
+})
