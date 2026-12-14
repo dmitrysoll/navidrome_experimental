@@ -192,6 +192,21 @@ export default class JukeboxAudioAdapter extends EventTarget {
     })
   }
 
+  insertNextTracks(ids) {
+    return this.execute(async () => {
+      if (ids.length) {
+        await this.client.insertNext(ids)
+      }
+
+      const result = await this.client.get()
+
+      return {
+        ...result,
+        entry: result.entry ?? [],
+      }
+    })
+  }
+
   play() {
     return this.execute(() => this.client.start())
   }

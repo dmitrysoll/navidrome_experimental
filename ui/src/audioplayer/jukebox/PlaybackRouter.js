@@ -18,10 +18,6 @@ export const isPlaybackAction = (action) =>
 export function createPlaybackCommand(action) {
   if (!isPlaybackAction(action)) return null
 
-  if (action.type === PLAYER_PLAY_NEXT) {
-    throw new Error('Play Next is not supported on Home Server yet')
-  }
-
   const entries = action.type === PLAYER_SET_TRACK
     ? [['selected', action.data]]
     : Object.entries(action.data || {}).filter(([key, song]) =>
@@ -44,6 +40,10 @@ export function createPlaybackCommand(action) {
 
   if (action.type === PLAYER_ADD_TRACKS) {
     return { type: 'append', ids }
+  }
+
+  if (action.type === PLAYER_PLAY_NEXT) {
+    return { type: 'insertNext', ids }
   }
 
   const index = Math.max(
@@ -70,6 +70,10 @@ export default class PlaybackRouter {
 
     if (command.type === 'append') {
       return this.adapter.appendTracks(command.ids)
+    }
+
+    if (command.type === 'insertNext') {
+      return this.adapter.insertNextTracks(command.ids)
     }
 
     return this.adapter.replaceAndPlay(

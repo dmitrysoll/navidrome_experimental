@@ -20,6 +20,10 @@ const commands = [
     action: 'add',
     id: ['track-3'],
   }],
+  ['insertNext', [['track-4', 'track-5']], {
+    action: 'insertNext',
+    id: ['track-4', 'track-5'],
+  }],
   ['remove', [1], {
     action: 'remove',
     index: 1,

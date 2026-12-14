@@ -75,6 +75,23 @@ function createMock() {
       return { ...state }
     },
 
+    async insertNext(ids) {
+      calls.push(['insertNext', ids])
+
+      const index = Math.max(0, state.currentIndex + 1)
+
+      entry.splice(index, 0, ...ids.map(id => ({
+        id,
+        duration: 180,
+      })))
+
+      if (state.currentIndex < 0 && entry.length) {
+        state.currentIndex = 0
+      }
+
+      return { ...state }
+    },
+
     async clear() {
       calls.push(['clear'])
       entry = []
@@ -397,4 +414,130 @@ test('Append tracks preserves paused playback', async () => {
 
   assert.equal(adapter.paused, true)
   assert.equal(adapter.state.entry.length, 4)
+})
+
+
+test('Insert next without interrupting playback', async () => {
+  const { adapter, calls } = createMock()
+
+  await adapter.refreshQueue()
+  await adapter.playByIndex(1, 45)
+  await adapter.setVolume(0.35)
+
+  calls.length = 0
+
+  await adapter.insertNextTracks(['x', 'y'])
+
+  assert.deepEqual(calls, [
+    ['insertNext', ['x', 'y']],
+    ['get'],
+  ])
+
+  assert.deepEqual(
+    adapter.state.entry.map(track => track.id),
+    ['track-1', 'track-2', 'x', 'y', 'track-3'],
+  )
+
+  assert.equal(adapter.currentTrack.id, 'track-2')
+  assert.equal(adapter.currentIndex, 1)
+  assert.equal(adapter.currentTime, 45)
+  assert.equal(adapter.volume, 0.35)
+  assert.equal(adapter.paused, false)
+})
+
+test('Insert next preserves paused playback', async () => {
+  const { adapter } = createMock()
+
+  await adapter.refreshQueue()
+  await adapter.insertNextTracks(['x'])
+
+  assert.equal(adapter.paused, true)
+  assert.equal(adapter.currentTrack.id, 'track-1')
+  assert.equal(adapter.state.entry[1].id, 'x')
+})
+
+test('Insert next into empty queue without starting playback', async () => {
+  const { adapter } = createMock()
+
+  await adapter.setQueue([])
+  await adapter.insertNextTracks(['x', 'y'])
+
+  assert.equal(adapter.currentIndex, 0)
+  assert.equal(adapter.currentTrack.id, 'x')
+  assert.equal(adapter.paused, true)
+})
+
+test('Insert next with empty list does not modify queue', async () => {
+  const { adapter, calls } = createMock()
+
+  await adapter.refreshQueue()
+
+  const previous = adapter.getState()
+  calls.length = 0
+
+  await adapter.insertNextTracks([])
+
+  assert.deepEqual(calls, [['get']])
+  assert.deepEqual(adapter.getState(), previous)
+})
+
+test('Repeated Play Next preserves batch order', async () => {
+  const { adapter } = createMock()
+
+  await adapter.refreshQueue()
+  await adapter.insertNextTracks(['x', 'y'])
+  await adapter.insertNextTracks(['z'])
+
+  assert.deepEqual(
+    adapter.state.entry.map(track => track.id),
+    ['track-1', 'z', 'x', 'y', 'track-2', 'track-3'],
+  )
+})
+
+test('Play Next and Play Later execute sequentially', async () => {
+  const { adapter, calls } = createMock()
+
+  await adapter.refreshQueue()
+  calls.length = 0
+
+  await Promise.all([
+    adapter.insertNextTracks(['x']),
+    adapter.appendTracks(['y']),
+    adapter.playNext(),
+  ])
+
+  assert.deepEqual(calls, [
+    ['insertNext', ['x']],
+    ['get'],
+    ['add', ['y']],
+    ['get'],
+    ['skip', 1, 0],
+    ['start'],
+  ])
+
+  assert.equal(adapter.currentTrack.id, 'x')
+  assert.equal(adapter.paused, false)
+})
+
+test('Insert next errors are propagated and queue recovers', async () => {
+  const { adapter, client } = createMock()
+
+  await adapter.refreshQueue()
+
+  const previous = adapter.getState()
+
+  client.insertNext = async () => {
+    throw new Error('Insert failed')
+  }
+
+  await assert.rejects(
+    adapter.insertNextTracks(['x']),
+    /Insert failed/,
+  )
+
+  assert.deepEqual(adapter.getState(), previous)
+
+  await adapter.appendTracks(['y'])
+
+  assert.equal(adapter.state.entry.at(-1).id, 'y')
 })

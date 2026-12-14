@@ -61,6 +61,10 @@ export default class JukeboxClient {
     return this.control('add', { id: ids })
   }
 
+  insertNext(ids) {
+    return this.control('insertNext', { id: ids })
+  }
+
   remove(index) {
     return this.control('remove', { index })
   }

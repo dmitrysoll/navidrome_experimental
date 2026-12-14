@@ -154,11 +154,14 @@ test('Reject tracks without identifier', () => {
   }), /Unsupported Home Server track/)
 })
 
-test('Reject unsupported Play Next command', () => {
-  assert.throws(() => createPlaybackCommand({
+test('Create Play Next command', () => {
+  assert.deepEqual(createPlaybackCommand({
     type: PLAYER_PLAY_NEXT,
     data: songs,
-  }), /Play Next is not supported/)
+  }), {
+    type: 'insertNext',
+    ids: ['a', 'b', 'c'],
+  })
 })
 
 test('Route playback to shared adapter', async () => {
@@ -201,4 +204,79 @@ test('Propagate adapter errors', async () => {
     type: PLAYER_PLAY_TRACKS,
     data: songs,
   }), /Server unavailable/)
+})
+
+
+test('Play Next excludes missing and skipped tracks', () => {
+  assert.deepEqual(createPlaybackCommand({
+    type: PLAYER_PLAY_NEXT,
+    data: {
+      a: songs.a,
+      b: { ...songs.b, skipped: true },
+      c: { ...songs.c, missing: true },
+    },
+  }), {
+    type: 'insertNext',
+    ids: ['a'],
+  })
+})
+
+test('Play Next ignores empty selection', () => {
+  assert.equal(createPlaybackCommand({
+    type: PLAYER_PLAY_NEXT,
+    data: {},
+  }), null)
+})
+
+test('Play Next uses mediaFileId for playlist entries', () => {
+  assert.deepEqual(createPlaybackCommand({
+    type: PLAYER_PLAY_NEXT,
+    data: {
+      p: { id: 'entry-id', mediaFileId: 'song-id' },
+    },
+  }), {
+    type: 'insertNext',
+    ids: ['song-id'],
+  })
+})
+
+test('Play Next rejects podcasts', () => {
+  assert.throws(() => createPlaybackCommand({
+    type: PLAYER_PLAY_NEXT,
+    data: {
+      p: { id: 'podcast', isPodcast: true },
+    },
+  }), /Unsupported Home Server track/)
+})
+
+test('Route Play Next to shared adapter', async () => {
+  const calls = []
+
+  const router = new PlaybackRouter({
+    async insertNextTracks(ids) {
+      calls.push(['insertNext', ids])
+    },
+  })
+
+  await router.execute({
+    type: PLAYER_PLAY_NEXT,
+    data: songs,
+  })
+
+  assert.deepEqual(calls, [
+    ['insertNext', ['a', 'b', 'c']],
+  ])
+})
+
+test('Propagate Play Next adapter errors', async () => {
+  const router = new PlaybackRouter({
+    async insertNextTracks() {
+      throw new Error('Insert failed')
+    },
+  })
+
+  await assert.rejects(router.execute({
+    type: PLAYER_PLAY_NEXT,
+    data: songs,
+  }), /Insert failed/)
 })
