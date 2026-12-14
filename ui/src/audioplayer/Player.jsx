@@ -30,6 +30,7 @@ import PlayerToolbar from './PlayerToolbar'
 import jukebox from './jukebox'
 import JukeboxAudioAdapter from './jukebox/JukeboxAudioAdapter'
 import PlaybackController from './jukebox/PlaybackController'
+import { registerServerPlayback } from './jukebox/playbackMiddleware'
 import mapServerQueue from './jukebox/mapServerQueue'
 import { mapToAudioLists } from '../reducers/playerReducer'
 import { sendNotification } from '../utils'
@@ -184,6 +185,15 @@ const Player = () => {
     )
 
   const { authenticated } = useAuthState()
+
+  useEffect(() => {
+    if (!authenticated || playbackDevice !== 'server') return
+
+    return registerServerPlayback(
+      playbackController.adapter,
+      (error) => setPlaybackError(error.message),
+    )
+  }, [authenticated, playbackDevice, playbackController])
 
   useEffect(() => {
     if (!authenticated || !restoringDevice) return

@@ -17,6 +17,7 @@ export function songFromPodcastEpisode(episode, channel) {
 
   return {
     ...episode,
+    isPodcast: true,
     title: episode.title,
     album: channel?.title || '',
     artist: channel?.title || '',

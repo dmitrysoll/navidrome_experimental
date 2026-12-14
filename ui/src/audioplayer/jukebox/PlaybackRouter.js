@@ -35,7 +35,7 @@ export function createPlaybackCommand(action) {
   const ids = entries.map(([, song]) => {
     const id = song?.mediaFileId || song?.id
 
-    if (!id || song.isRadio) {
+    if (!id || song.isRadio || song.isPodcast) {
       throw new Error('Unsupported Home Server track')
     }
 
