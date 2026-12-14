@@ -103,19 +103,19 @@ func (pd *Queue) Clear() {
 
 // idx Zero-based index of the song to skip to or remove.
 func (pd *Queue) Remove(idx int) {
-	current := pd.Current()
-	backupID := ""
-	if current != nil {
-		backupID = current.ID
+	if idx < 0 || idx >= len(pd.Items) {
+		return
 	}
 
 	pd.Items = append(pd.Items[:idx], pd.Items[idx+1:]...)
 
-	var err error
-	pd.Index, err = pd.getMediaFileIndexByID(backupID)
-	if err != nil {
-		// we seem to have deleted the current id, setting to default:
+	switch {
+	case len(pd.Items) == 0:
 		pd.Index = -1
+	case idx < pd.Index:
+		pd.Index--
+	case idx == pd.Index:
+		pd.Index = min(idx, len(pd.Items)-1)
 	}
 }
 

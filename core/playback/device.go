@@ -305,20 +305,27 @@ func (pd *playbackDevice) Remove(ctx context.Context, index int) (DeviceStatus, 
 
 func (pd *playbackDevice) removeLocked(ctx context.Context, index int) (DeviceStatus, error) {
 	log.Debug(ctx, "Processing Remove action", "index", index, "device", pd)
-	// pausing if attempting to remove running track
-	if pd.isPlaying() && pd.PlaybackQueue.Index == index {
-		_, err := pd.stopLocked(ctx)
-		if err != nil {
-			log.Error(ctx, "error stopping running track")
-			return pd.getStatus(), err
-		}
+
+	if index < 0 || index >= pd.PlaybackQueue.Size() {
+		return pd.getStatus(), fmt.Errorf("index to remove out of range: %d", index)
 	}
 
-	if index > -1 && index < pd.PlaybackQueue.Size() {
-		pd.PlaybackQueue.Remove(index)
-	} else {
-		log.Error(ctx, "Index to remove out of range: "+fmt.Sprint(index))
+	removingCurrent := index == pd.PlaybackQueue.Index
+	wasPlaying := pd.isPlaying()
+	hadNext := index < pd.PlaybackQueue.Size()-1
+
+	if removingCurrent && pd.ActiveTrack != nil {
+		pd.ActiveTrack.Pause()
+		pd.ActiveTrack.Close()
+		pd.ActiveTrack = nil
 	}
+
+	pd.PlaybackQueue.Remove(index)
+
+	if removingCurrent && wasPlaying && hadNext && !pd.PlaybackQueue.IsEmpty() {
+		return pd.startLocked(ctx)
+	}
+
 	return pd.getStatus(), nil
 }
 
