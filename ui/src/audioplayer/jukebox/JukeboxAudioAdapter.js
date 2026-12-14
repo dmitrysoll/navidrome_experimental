@@ -41,6 +41,40 @@ export default class JukeboxAudioAdapter extends EventTarget {
     return this.currentTrack?.duration ?? 0
   }
 
+  removeTrack(index) {
+    return this.execute(async () => {
+      if (
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= this.state.entry.length
+      ) {
+        throw new RangeError('Invalid queue index')
+      }
+
+      await this.client.remove(index)
+
+      const result = await this.client.get()
+
+      return {
+        ...result,
+        entry: result.entry ?? [],
+      }
+    })
+  }
+
+  clearQueue() {
+    return this.execute(async () => {
+      await this.client.clear()
+
+      const result = await this.client.get()
+
+      return {
+        ...result,
+        entry: result.entry ?? [],
+      }
+    })
+  }
+
   getState() {
     return {
       playing: this.state.playing,
@@ -159,8 +193,12 @@ export default class JukeboxAudioAdapter extends EventTarget {
 
   replaceAndPlay(ids, index = 0) {
     return this.execute(async () => {
-      if (!ids.length || !Number.isInteger(index) ||
-          index < 0 || index >= ids.length) {
+      if (
+        !ids.length ||
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= ids.length
+      ) {
         throw new Error('Invalid playback queue')
       }
 
@@ -217,9 +255,7 @@ export default class JukeboxAudioAdapter extends EventTarget {
 
   togglePlay() {
     return this.execute(() =>
-      this.paused
-        ? this.client.start()
-        : this.client.stop(),
+      this.paused ? this.client.start() : this.client.stop(),
     )
   }
 
