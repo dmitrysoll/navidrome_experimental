@@ -8,6 +8,7 @@ package mpv
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"sync/atomic"
 	"time"
@@ -86,12 +87,22 @@ func (t *MpvTrack) SetVolume(value float32) {
 	// Set the startup volume. 0 means silence, 100 means no volume reduction or amplification.
 	//  Negative values can be passed for compatibility, but are treated as 0.
 	log.Debug("Setting volume", "volume", value, "track", t)
-	vol := int(value * 100)
+	// Convert linear gain to mpv's cubic volume scale.
+	vol := gainToMPVVolume(value)
 
 	err := t.Conn.Set("volume", vol)
 	if err != nil {
 		log.Error("Error setting volume", "volume", value, "track", t, err)
 	}
+}
+
+// gainToMPVVolume converts linear gain to mpv's cubic volume scale.
+func gainToMPVVolume(value float32) float64 {
+	if math.IsNaN(float64(value)) {
+		return 0
+	}
+	gain := math.Max(0, math.Min(1, float64(value)))
+	return math.Cbrt(gain) * 100
 }
 
 func (t *MpvTrack) Unpause() {
