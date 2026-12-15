@@ -626,6 +626,7 @@ const Player = () => {
           playbackDevice={playbackDevice}
           switchingDevice={switchingDevice}
           onPlaybackDeviceChange={handlePlaybackDeviceChange}
+          playbackAdapter={playbackController.adapter}
         />
       ),
       defaultVolume: isMobilePlayer ? 1 : playerState.volume,

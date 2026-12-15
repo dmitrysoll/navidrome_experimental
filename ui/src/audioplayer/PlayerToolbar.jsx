@@ -10,6 +10,7 @@ import { openSaveQueueDialog } from '../actions'
 import { keyMap } from '../hotkeys'
 import { makeStyles } from '@material-ui/core/styles'
 import PlaybackDeviceSelector from './jukebox/PlaybackDeviceSelector'
+import PlaybackVolumeControl from './jukebox/PlaybackVolumeControl'
 import jukebox from './jukebox'
 
 const useStyles = makeStyles((theme) => ({
@@ -63,6 +64,7 @@ const PlayerToolbar = ({
   playbackDevice = 'local',
   onPlaybackDeviceChange,
   switchingDevice = false,
+  playbackAdapter,
 }) => {
   const dispatch = useDispatch()
   const { data, loading } = useGetOne('song', id, { enabled: !!id && !isRadio })
@@ -75,7 +77,8 @@ const PlayerToolbar = ({
   useEffect(() => {
     let active = true
 
-    jukebox.status()
+    jukebox
+      .status()
       .then(() => {
         if (active) setJukeboxAvailable(true)
       })
@@ -148,6 +151,14 @@ const PlayerToolbar = ({
           <li className={`${listItemClass} item`}>{saveQueueButton}</li>
           <li className={`${listItemClass} item`}>{loveButton}</li>
           <li className={`${listItemClass} item`}>{deviceSelector}</li>
+          {playbackDevice === 'server' && playbackAdapter && (
+            <li className={`${listItemClass} item`}>
+              <PlaybackVolumeControl
+                adapter={playbackAdapter}
+                disabled={switchingDevice}
+              />
+            </li>
+          )}
         </>
       )}
     </>
