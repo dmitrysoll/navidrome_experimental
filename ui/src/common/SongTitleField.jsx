@@ -30,9 +30,11 @@ export const SongTitleField = ({ showTrackNumbers, ...props }) => {
   const theme = useTheme()
   const classes = useStyles()
   const { record } = props
-  const currentTrack = useSelector((state) => state?.player?.current || {})
-  const currentId = currentTrack.trackId
-  const paused = currentTrack.paused
+  const currentTrack = useSelector(
+    (state) => state?.player?.serverIndicator ?? state?.player?.current,
+  )
+  const currentId = currentTrack?.trackId
+  const paused = currentTrack?.paused
   const isCurrent =
     currentId && (currentId === record.id || currentId === record.mediaFileId)
 

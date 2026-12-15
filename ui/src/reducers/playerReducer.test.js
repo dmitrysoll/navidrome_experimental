@@ -300,7 +300,7 @@ describe('PLAYER_RESTORE_QUEUE', () => {
   it('restores the selected track', () => {
     const result = restore(2)
 
-    expect(result.current).toEqual(queue[2])
+    expect(result.current).toEqual({ ...queue[2], paused: true })
     expect(result.playIndex).toBe(2)
     expect(result.savedPlayIndex).toBe(2)
   })
@@ -361,7 +361,7 @@ describe('PLAYER_RESTORE_QUEUE', () => {
     })
 
     expect(result.queue).toEqual(queue)
-    expect(result.current).toEqual(queue[1])
+    expect(result.current).toEqual({ ...queue[1], paused: true })
     expect(result.mode).toBe('order')
   })
 })

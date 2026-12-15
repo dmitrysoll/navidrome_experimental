@@ -32,7 +32,19 @@ export default async function prepareLocalAudio(
 
       const failed = () => {
         cleanup()
-        reject(new Error('Unable to load local audio'))
+        reject(new Error(
+          'Unable to load local audio: ' +
+          JSON.stringify({
+            code: audio.error?.code,
+            message: audio.error?.message,
+            readyState: audio.readyState,
+            networkState: audio.networkState,
+            hasSrc: Boolean(audio.getAttribute?.('src')),
+            hasCurrentSrc: Boolean(audio.currentSrc),
+            paused: audio.paused,
+            duration: audio.duration,
+          })
+        ))
       }
 
       const aborted = () => {

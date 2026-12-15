@@ -127,3 +127,10 @@ export const restorePlaybackQueue = (data) => ({
   type: PLAYER_RESTORE_QUEUE,
   data,
 })
+
+export const PLAYER_SERVER_INDICATOR = 'PLAYER_SERVER_INDICATOR'
+
+export const setServerIndicator = (data) => ({
+  type: PLAYER_SERVER_INDICATOR,
+  data,
+})

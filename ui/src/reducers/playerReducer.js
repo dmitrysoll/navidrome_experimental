@@ -14,6 +14,7 @@ import {
   PLAYER_REFRESH_QUEUE,
   PLAYER_UPDATE_SKIPPED,
   PLAYER_RESTORE_QUEUE,
+  PLAYER_SERVER_INDICATOR,
 } from '../actions'
 import config from '../config'
 
@@ -120,6 +121,7 @@ const reducePlayTracks = (state, { data, id }) => {
     queue,
     playIndex,
     clear: true,
+    autoPlay: true,
   }
 }
 
@@ -129,6 +131,7 @@ const reduceSetTrack = (state, { data }) => {
     queue: [mapToAudioLists(data)],
     playIndex: 0,
     clear: true,
+    autoPlay: true,
   }
 }
 
@@ -238,6 +241,15 @@ const reduceUpdateSkipped = (state, { data: { trackId, skipped } }) => {
 export const playerReducer = (previousState = initialState, payload) => {
   const { type } = payload
   switch (type) {
+    case PLAYER_SERVER_INDICATOR: {
+      const indicator = payload.data
+      if (
+        previousState.serverIndicator?.trackId === indicator?.trackId &&
+        previousState.serverIndicator?.paused === indicator?.paused
+      )
+        return previousState
+      return { ...previousState, serverIndicator: indicator }
+    }
     case PLAYER_RESTORE_QUEUE: {
       const { queue, index, volume } = payload.data
 
@@ -249,7 +261,7 @@ export const playerReducer = (previousState = initialState, payload) => {
       return {
         ...previousState,
         queue: queue.slice(),
-        current: queue[playIndex] || {},
+        current: queue[playIndex] ? { ...queue[playIndex], paused: true } : {},
         playIndex,
         savedPlayIndex: playIndex ?? 0,
         volume,

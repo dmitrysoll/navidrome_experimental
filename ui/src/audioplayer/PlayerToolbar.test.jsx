@@ -114,15 +114,17 @@ describe('<PlayerToolbar />', () => {
 
       // Each button should be in its own list item
       const listItems = screen.getAllByRole('listitem')
-      expect(listItems).toHaveLength(2)
-
-      // Verify both buttons are rendered
-      expect(screen.getByTestId('save-queue-button')).toBeInTheDocument()
-      expect(screen.getByTestId('love-button')).toBeInTheDocument()
-
-      // Verify mobile classes are applied
-      expect(listItems[0].className).toContain('mobileListItem')
-      expect(listItems[1].className).toContain('mobileListItem')
+      expect(listItems).toHaveLength(3)
+      expect(listItems[0]).toContainElement(
+        screen.getByTestId('save-queue-button'),
+      )
+      expect(listItems[1]).toContainElement(screen.getByTestId('love-button'))
+      expect(listItems[2]).toContainElement(
+        screen.getByRole('button', { name: 'Playback device' }),
+      )
+      listItems.forEach((item) =>
+        expect(item.className).toContain('mobileListItem'),
+      )
     })
 
     it('disables save queue button when isRadio is true', () => {
